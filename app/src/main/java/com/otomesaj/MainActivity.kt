@@ -1,6 +1,7 @@
 package com.otomesaj
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -27,6 +28,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        try { Scheduler.scheduleAll(this) } catch (e: Throwable) { Store.log(this, "Alarm hatası: $e") }
         build()
     }
 
@@ -66,6 +68,9 @@ class MainActivity : Activity() {
     private fun listenerOn(): Boolean =
         (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").contains(packageName)
 
+    private fun exactOk(): Boolean =
+        (getSystemService(ALARM_SERVICE) as AlarmManager).canScheduleExactAlarms()
+
     private fun batteryOk(): Boolean =
         (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
 
@@ -96,6 +101,8 @@ class MainActivity : Activity() {
         perm(root, "Diğer uygulamaların üstünde gösterme (WhatsApp'ı arka plandan açmak için)",
             Settings.canDrawOverlays(this),
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        perm(root, "Tam zamanlı alarm izni (mesajı tam saatinde göndermek için)", exactOk(),
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
         perm(root, "Pil optimizasyonu kapalı (uygulama öldürülmesin)", batteryOk(),
             Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         root.addView(tv("İzin verirken 'Kısıtlı ayar' uyarısı çıkarsa: aşağıdaki düğmeyle Uygulama bilgisi'ni aç, sağ üstteki ⋮ menüsünden 'Kısıtlı ayarlara izin ver'i seç, sonra izni tekrar dene.", 14f))

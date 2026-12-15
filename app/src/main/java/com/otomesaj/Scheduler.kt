@@ -29,7 +29,7 @@ object Scheduler {
         )
     }
 
-    fun schedule(c: Context, p: Plan) {
+    fun schedule(c: Context, p: Plan, quiet: Boolean = false) {
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = pending(c, p.id)
         if (!p.enabled) {
@@ -39,12 +39,19 @@ object Scheduler {
         val show = PendingIntent.getActivity(
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
-        // setAlarmClock: ek izin gerektirmez, uyku modunda bile tam saatinde çalışır
+        val t = nextTime(p)
+        val whenText = SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(t)
         try {
-            val t = nextTime(p)
             am.setAlarmClock(AlarmManager.AlarmClockInfo(t, show), pi)
-            Store.log(c, "Alarm kuruldu: ${p.name} → " +
-                SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(t))
+            if (!quiet) Store.log(c, "Alarm kuruldu: ${p.name} → $whenText")
+        } catch (e: SecurityException) {
+            // Tam zamanlı alarm izni yok: yaklaşık saatli alarm kur
+            try {
+                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, t, pi)
+                if (!quiet) Store.log(c, "Alarm kuruldu (YAKLAŞIK, tam zaman izni yok): ${p.name} → $whenText")
+            } catch (e2: Throwable) {
+                Store.log(c, "✖ Alarm kurulamadı: $e2")
+            }
         } catch (e: Throwable) {
             Store.log(c, "✖ Alarm kurulamadı: $e")
         }
@@ -55,6 +62,6 @@ object Scheduler {
     }
 
     fun scheduleAll(c: Context) {
-        Store.plans(c).forEach { schedule(c, it) }
+        Store.plans(c).forEach { schedule(c, it, quiet = true) }
     }
 }

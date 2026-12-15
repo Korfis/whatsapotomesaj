@@ -23,6 +23,8 @@ class SendAccessibilityService : AccessibilityService() {
     private var lastSendAt = 0L
     private var searchIconClicks = 0
     private var searchTyped = false
+    private var seenWa = false
+    private var lastWaDump = ""
 
     override fun onServiceConnected() {
         instance = this
@@ -39,6 +41,7 @@ class SendAccessibilityService : AccessibilityService() {
     fun begin() {
         sendClicks = 0; noSendTicks = 0; scrolls = 0; picks = 0
         lastPickAt = 0L; lastSendAt = 0L; searchIconClicks = 0; searchTyped = false
+        seenWa = false; lastWaDump = ""
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ tick() }, 2500)
     }
@@ -58,6 +61,9 @@ class SendAccessibilityService : AccessibilityService() {
         if (root == null || root.packageName?.toString() != "com.whatsapp") {
             next(); return
         }
+        if (!seenWa) Store.log(this, "WhatsApp ekranı görüldü")
+        seenWa = true
+        lastWaDump = dump(root)
 
         val send = findSend(root)
         if (send != null) {
@@ -91,7 +97,9 @@ class SendAccessibilityService : AccessibilityService() {
     private fun finish(ok: Boolean, msg: String) {
         val plan = Sender.pending
         Store.log(this, (if (ok) "✔ " else "✖ ") + "${plan?.name}: $msg")
-        if (!ok) rootInActiveWindow?.let { Store.log(this, dump(it)) }
+        if (!ok) Store.log(this,
+            if (seenWa) "WhatsApp son ekran: $lastWaDump"
+            else "WhatsApp hiç öne gelmedi (açılamadı ya da servis göremedi)")
         Sender.pending = null
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 1500)
