@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 
 object Scheduler {
 
@@ -38,7 +40,14 @@ object Scheduler {
             c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         // setAlarmClock: ek izin gerektirmez, uyku modunda bile tam saatinde çalışır
-        am.setAlarmClock(AlarmManager.AlarmClockInfo(nextTime(p), show), pi)
+        try {
+            val t = nextTime(p)
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(t, show), pi)
+            Store.log(c, "Alarm kuruldu: ${p.name} → " +
+                SimpleDateFormat("dd.MM HH:mm", Locale.getDefault()).format(t))
+        } catch (e: Throwable) {
+            Store.log(c, "✖ Alarm kurulamadı: $e")
+        }
     }
 
     fun cancel(c: Context, id: Long) {

@@ -79,7 +79,7 @@ object Store {
         val t = SimpleDateFormat("dd.MM HH:mm:ss", Locale.getDefault()).format(Date())
         val old = p(c).getString("log", "") ?: ""
         val lines = (old.split("\n").filter { it.isNotBlank() } + "$t  $s").takeLast(60)
-        p(c).edit().putString("log", lines.joinToString("\n")).apply()
+        p(c).edit().putString("log", lines.joinToString("\n")).commit()
     }
 
     fun getLog(c: Context) = p(c).getString("log", "") ?: ""

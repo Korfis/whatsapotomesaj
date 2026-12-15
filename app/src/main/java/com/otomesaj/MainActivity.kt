@@ -22,7 +22,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Scheduler.scheduleAll(this)
+        try { Scheduler.scheduleAll(this) } catch (e: Throwable) { Store.log(this, "Alarm hatası: $e") }
     }
 
     override fun onResume() {
@@ -107,7 +107,9 @@ class MainActivity : Activity() {
         root.addView(tv("2) Her gün gönderilecek mesajlar", 20f, true))
         val plans = Store.plans(this)
         if (plans.isEmpty()) root.addView(tv("Henüz mesaj yok."))
-        plans.forEach { root.addView(planRow(it)) }
+        plans.forEach {
+            try { root.addView(planRow(it)) } catch (e: Throwable) { Store.log(this, "Liste hatası: $e") }
+        }
         root.addView(btn("+ Yeni mesaj ekle") { editPlan(null) })
 
         // 3) Otomatik cevap
@@ -198,7 +200,7 @@ class MainActivity : Activity() {
         row.addView(btn("Düzenle") { editPlan(p) }, lp())
         row.addView(btn("Şimdi dene") {
             toast("Gönderim başlıyor, ekrana dokunma")
-            Sender.send(this, p)
+            try { Sender.send(this, p) } catch (e: Throwable) { Store.log(this, "✖ Gönderim hatası: $e") }
         }, lp())
         row.addView(btn("Sil") {
             AlertDialog.Builder(this)
@@ -255,9 +257,15 @@ class MainActivity : Activity() {
                     toast("İsim ve mesaj boş olamaz")
                     return@setPositiveButton
                 }
-                val plan = Plan(old?.id ?: System.currentTimeMillis(), n, digits, m, tp.hour, tp.minute, old?.enabled ?: true)
-                Store.upsert(this, plan)
-                Scheduler.schedule(this, plan)
+                try {
+                    val plan = Plan(old?.id ?: System.currentTimeMillis(), n, digits, m, tp.hour, tp.minute, old?.enabled ?: true)
+                    Store.upsert(this, plan)
+                    Store.log(this, "Kaydedildi: ${plan.name} %02d:%02d".format(plan.hour, plan.minute))
+                    Scheduler.schedule(this, plan)
+                } catch (e: Throwable) {
+                    Store.log(this, "✖ Kaydetme hatası: $e")
+                    toast("Hata: ${e.message}")
+                }
                 build()
             }
             .setNegativeButton("İptal", null)
