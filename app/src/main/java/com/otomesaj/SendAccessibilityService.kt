@@ -1,6 +1,9 @@
 package com.otomesaj
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
+import android.graphics.Rect
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -25,6 +28,9 @@ class SendAccessibilityService : AccessibilityService() {
     private var searchTyped = false
     private var seenWa = false
     private var lastWaDump = ""
+    private var searchTypedAt = 0L
+    private var searchDumpLogged = false
+    private var pickDumpLogged = false
 
     override fun onServiceConnected() {
         instance = this
@@ -42,6 +48,7 @@ class SendAccessibilityService : AccessibilityService() {
         sendClicks = 0; noSendTicks = 0; scrolls = 0; picks = 0
         lastPickAt = 0L; lastSendAt = 0L; searchIconClicks = 0; searchTyped = false
         seenWa = false; lastWaDump = ""
+        searchTypedAt = 0L; searchDumpLogged = false; pickDumpLogged = false
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ tick() }, 2500)
     }
@@ -69,7 +76,7 @@ class SendAccessibilityService : AccessibilityService() {
         if (send != null) {
             noSendTicks = 0
             if (now - lastSendAt > 1500) {
-                if (clickNode(send)) {
+                if (clickNode(send) || tap(send)) {
                     sendClicks++
                     lastSendAt = now
                 }
@@ -90,6 +97,10 @@ class SendAccessibilityService : AccessibilityService() {
             next(); return
         }
 
+        if (picks > 0 && !pickDumpLogged && now - lastPickAt > 6000) {
+            pickDumpLogged = true
+            Store.log(this, "Alıcı seçildi ama Gönder düğmesi bulunamadı. Ekran: $lastWaDump")
+        }
         if (plan.phone.isBlank()) pickRecipient(root, plan.name)
         next()
     }
@@ -105,20 +116,44 @@ class SendAccessibilityService : AccessibilityService() {
         handler.postDelayed({ performGlobalAction(GLOBAL_ACTION_HOME) }, 1500)
     }
 
+    private fun norm(s: String?): String =
+        s?.lowercase(java.util.Locale.forLanguageTag("tr"))?.filter { it.isLetterOrDigit() } ?: ""
+
+    private fun label(n: AccessibilityNodeInfo): String =
+        norm(n.text?.toString()).ifEmpty { norm(n.contentDescription?.toString()) }
+
+    private fun isEdit(n: AccessibilityNodeInfo) = n.className?.toString()?.contains("EditText") == true
+
+    private fun tap(n: AccessibilityNodeInfo): Boolean {
+        val r = Rect()
+        n.getBoundsInScreen(r)
+        if (r.isEmpty) return false
+        val path = Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
+        val g = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
+            .build()
+        return dispatchGesture(g, null, null)
+    }
+
     private fun pickRecipient(root: AccessibilityNodeInfo, name: String) {
         if (picks >= 2) return
-        if (System.currentTimeMillis() - lastPickAt < 3500) return
-        val target = name.trim()
+        val now = System.currentTimeMillis()
+        if (now - lastPickAt < 3500) return
+        val t = norm(name)
+        if (t.isEmpty()) return
 
-        val exact = findAll(root) {
-            it.className?.toString()?.contains("EditText") != true &&
-                it.text?.toString()?.trim().equals(target, ignoreCase = true)
-        }.firstOrNull()
-
-        if (exact != null) {
-            if (clickNode(exact)) {
+        // 1) emoji/boşluk fark etmeksizin tam eşleşme
+        var hit = findAll(root) { !isEdit(it) && label(it) == t }.firstOrNull()
+        // 2) arama yapıldıysa liste süzülmüştür: ismi içeren satırı kabul et
+        if (hit == null && searchTyped) {
+            hit = findAll(root) { n -> !isEdit(n) && label(n).let { it.isNotEmpty() && it.contains(t) } }.firstOrNull()
+        }
+        if (hit != null) {
+            val ok = clickNode(hit) || tap(hit)
+            Store.log(this, "Alıcı seçildi: ${hit.text ?: hit.contentDescription} (tıklama=$ok)")
+            if (ok) {
                 picks++
-                lastPickAt = System.currentTimeMillis()
+                lastPickAt = now
             }
             return
         }
@@ -126,19 +161,23 @@ class SendAccessibilityService : AccessibilityService() {
         // Bulunamadı: önce listeyi kaydır
         if (scrolls < 8) {
             val sc = find(root) { it.isScrollable }
-            if (sc != null && sc.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) scrolls++
-            else scrolls++
+            sc?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            scrolls++
             return
         }
 
         // Hâlâ yok: arama kutusunu kullan
-        val field = find(root) { it.className?.toString()?.contains("EditText") == true }
+        val field = find(root) { isEdit(it) }
         if (field != null) {
             if (!searchTyped) {
                 val args = Bundle()
-                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, target)
+                args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, name.trim())
                 field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 searchTyped = true
+                searchTypedAt = now
+            } else if (!searchDumpLogged && now - searchTypedAt > 5000) {
+                searchDumpLogged = true
+                Store.log(this, "Aramada '${name.trim()}' satırı bulunamadı. Ekran: $lastWaDump")
             }
             return
         }
@@ -147,8 +186,8 @@ class SendAccessibilityService : AccessibilityService() {
                 val d = it.contentDescription?.toString()?.trim()?.lowercase()
                 d == "search" || d == "ara"
             }
-            if (icon != null && clickNode(icon)) searchIconClicks++
-            else searchIconClicks++
+            if (icon != null) clickNode(icon)
+            searchIconClicks++
         }
     }
 
