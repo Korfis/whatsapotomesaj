@@ -45,12 +45,20 @@ object Sender {
 
         val h = Handler(Looper.getMainLooper())
         h.postDelayed({
-            launch(app, plan)
+            pending = plan // UnlockActivity buradan okur
+            try {
+                app.startActivity(
+                    Intent(app, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (e: Exception) {
+                Store.log(app, "Kilit ekranı adımı açılamadı: ${e.message}")
+                launch(app, plan)
+            }
             h.postDelayed({
                 try { wm.removeView(marker) } catch (_: Exception) {}
                 done()
             }, 5000)
-        }, 400)
+        }, 800)
     }
 
     @Suppress("DEPRECATION")
@@ -63,7 +71,7 @@ object Sender {
         wl.acquire(90_000)
     }
 
-    private fun launch(c: Context, plan: Plan) {
+    fun launch(c: Context, plan: Plan) {
         pending = plan
         pendingAt = System.currentTimeMillis()
         val intent = if (plan.phone.isNotBlank()) {
